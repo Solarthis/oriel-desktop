@@ -3,7 +3,8 @@
 # Read-only. Writes %TEMP%\oriel-diagnose.txt and prints the same.
 
 $ErrorActionPreference = 'SilentlyContinue'
-$out = Join-Path $env:TEMP 'oriel-diagnose.txt'
+$tmpDir = if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }
+$out = Join-Path $tmpDir 'oriel-diagnose.txt'
 $lines = New-Object System.Collections.Generic.List[string]
 
 function Add($k, $v) { $lines.Add(("{0,-26} {1}" -f $k, $v)) }
@@ -23,7 +24,6 @@ Add 'webview2' $(if ($wv.pv) { $wv.pv } else { 'MISSING' })
 
 $paths = @(
   (Join-Path $env:ProgramFiles 'Oriel\oriel.exe'),
-  (Join-Path ${env:ProgramFiles(x86)} 'Oriel\oriel.exe'),
   (Join-Path $env:LOCALAPPDATA 'Programs\Oriel\oriel.exe')
 )
 foreach ($p in $paths) {
@@ -43,7 +43,7 @@ if (Test-Path $log) {
   $lines.Add('--- oriel.log (tail) ---')
   Get-Content $log -Tail 30 | ForEach-Object { $lines.Add($_) }
 }
-$ilog = Join-Path $env:TEMP 'oriel-install.log'
+$ilog = Join-Path $tmpDir 'oriel-install.log'
 if (Test-Path $ilog) {
   $lines.Add('--- oriel-install.log (tail) ---')
   Get-Content $ilog -Tail 40 | ForEach-Object { $lines.Add($_) }

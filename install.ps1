@@ -1,89 +1,104 @@
 # install.ps1 - install Oriel 0.2.10 and start it.
 #
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Portable   (skip the vendor installer)
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1            per-user, no admin needed
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Machine   all users, elevates
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Portable  same as default, no vendor installer
 #
-# Elevates itself. Writes a full log to %TEMP%\oriel-install.log.
-# Ends with a single line "RESULT: OK" or throws with the reason.
+# Writes a full log to %TEMP%\oriel-install.log.
+# Ends with the single line "RESULT: OK" or prints "RESULT: FAILED: <reason>" and exits 1.
 
 [CmdletBinding()]
-param([switch]$Portable)
+param([switch]$Machine, [switch]$Portable)
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$log  = Join-Path $env:TEMP 'oriel-install.log'
+$tmpDir = if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }
+$log  = Join-Path $tmpDir 'oriel-install.log'
 
 function Say($msg, $colour = 'Gray') {
-  $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg
-  Add-Content -LiteralPath $log -Value $line
+  Add-Content -LiteralPath $log -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg)
   Write-Host $msg -ForegroundColor $colour
 }
 
-"===== install.ps1 $(Get-Date -Format s) =====" | Set-Content -LiteralPath $log
-Say "source: $here"
-Say "portable: $Portable"
-
-# ---------- elevate ----------
-$id = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = New-Object Security.Principal.WindowsPrincipal($id)
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  Say 'not elevated, relaunching as administrator'
-  $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
-  if ($Portable) { $argsList += '-Portable' }
-  $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList $argsList
-  Say "elevated child exited $($p.ExitCode)"
-  if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+function Fail($msg) {
+  Say "RESULT: FAILED: $msg" 'Red'
   Write-Host ''
   Write-Host "Log: $log" -ForegroundColor Yellow
-  exit 0
+  exit 1
 }
 
-$root = Join-Path $env:ProgramFiles 'Oriel'
-$target = Join-Path $root 'oriel.exe'
-$keys = Join-Path $root 'oriel-keys.exe'
-$srcExe  = Join-Path $here 'oriel.exe'
-$srcKeys = Join-Path $here 'oriel-keys.exe'
+"===== install.ps1 $(Get-Date -Format s) machine=$Machine portable=$Portable" | Set-Content -LiteralPath $log
+Say "source: $here"
 
-if (-not (Test-Path $srcExe)) { throw "missing payload: $srcExe" }
+function Test-Admin {
+  (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+$isAdmin = Test-Admin
+Say "admin: $isAdmin"
 
-# ---------- already installed elsewhere? ----------
+$pf = if ($env:ProgramFiles) { $env:ProgramFiles } else { 'C:\Program Files' }
+$up = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+$la = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $up 'AppData\Local' }
+$ap = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $up 'AppData\Roaming' }
+$userRoot = Join-Path $la 'Programs\Oriel'
+$machineRoot = Join-Path $pf 'Oriel'
+
+# ---------- where should it live ----------
 $existing = $null
 foreach ($p in @(
-    (Join-Path $env:ProgramFiles 'Oriel\oriel.exe'),
-    ($(if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} 'Oriel\oriel.exe' })),
-    (Join-Path $env:LOCALAPPDATA 'Programs\Oriel\oriel.exe')
-  )) {
-  if ($p -and (Test-Path $p)) { $existing = $p; break }
+    (Join-Path $machineRoot 'oriel.exe'),
+    (Join-Path $userRoot 'oriel.exe')
+  )) { if (Test-Path $p) { $existing = $p; break } }
+
+if ($existing) {
+  Say "existing install: $existing"
+  if ($existing -like "$pf*" -and -not $isAdmin) {
+    Say 'that install needs administrator rights, relaunching elevated'
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Machine')
+    if ($Portable) { $a += '-Portable' }
+    & powershell.exe @a
+    exit $LASTEXITCODE
+  }
 }
-if ($existing) { Say "found existing install: $existing" }
-else { Say 'no existing install' }
+
+if ($Machine -and -not $isAdmin) {
+  Say 'elevating for a machine-wide install'
+  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Machine')
+  if ($Portable) { $a += '-Portable' }
+  $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList $a
+  Write-Host ''
+  Write-Host "Log: $log" -ForegroundColor Yellow
+  exit $p.ExitCode
+}
+
+$root = if ($Machine) { $machineRoot } else { $userRoot }
+$target = Join-Path $root 'oriel.exe'
+$srcExe = Join-Path $here 'oriel.exe'
+$srcKeys = Join-Path $here 'oriel-keys.exe'
+if (-not (Test-Path $srcExe)) { Fail "missing payload $srcExe" }
 
 # ---------- install if needed ----------
 $installedByUs = $false
 if (-not $existing) {
-  if (-not $Portable) {
-    $setup = Join-Path $here 'Oriel_0.2.10_setup.exe'
-    if (Test-Path $setup) {
-      Say 'starting vendor installer silently (/S)'
-      $proc = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru
+  $setup = Join-Path $here 'Oriel_0.2.10_setup.exe'
+  if (-not $Portable -and (Test-Path $setup)) {
+    $setupArgs = if ($Machine) { '/S /allusers' } else { '/S /currentuser' }
+    Say "vendor installer $setupArgs"
+    try {
+      $proc = Start-Process -FilePath $setup -ArgumentList $setupArgs -PassThru
       for ($i = 0; $i -lt 45; $i++) {
         Start-Sleep -Seconds 2
-        if (Test-Path (Join-Path $env:ProgramFiles 'Oriel\oriel.exe')) { break }
-        if (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Oriel\oriel.exe')) { break }
+        foreach ($p in @((Join-Path $machineRoot 'oriel.exe'), (Join-Path $userRoot 'oriel.exe'))) {
+          if (Test-Path $p) { $existing = $p; break }
+        }
+        if ($existing) { break }
         if ($proc.HasExited -and $i -gt 5) { break }
       }
-      foreach ($p in @(
-          (Join-Path $env:ProgramFiles 'Oriel\oriel.exe'),
-          (Join-Path $env:LOCALAPPDATA 'Programs\Oriel\oriel.exe'))) {
-        if (Test-Path $p) { $existing = $p; break }
-      }
-      if ($existing) { Say "installer put it at $existing" }
-      else {
-        Say 'silent install did not produce an exe, falling back to portable install' 'Yellow'
-        if (-not $proc.HasExited) { try { $proc.Kill() } catch {} }
-      }
-    } else { Say 'vendor installer missing, portable install' 'Yellow' }
-  }
+      if (-not $existing -and -not $proc.HasExited) { try { $proc.Kill() } catch {} }
+      if ($existing) { Say "installer placed it at $existing" }
+      else { Say 'installer produced nothing, using file install' 'Yellow' }
+    } catch { Say "installer failed: $($_.Exception.Message)" 'Yellow' }
+  } else { Say 'file install (installer skipped)' }
 }
 
 if (-not $existing) {
@@ -95,23 +110,16 @@ if (-not $existing) {
 
 # ---------- stop, place, verify ----------
 Get-Process oriel -ErrorAction SilentlyContinue | ForEach-Object {
-  Say "stopping pid $($_.Id)"
-  try { $_ | Stop-Process -Force } catch {}
+  Say "stopping pid $($_.Id)"; try { $_ | Stop-Process -Force } catch {}
 }
-Start-Sleep -Milliseconds 800
+Start-Sleep -Milliseconds 700
 
 Say "copying oriel.exe -> $existing"
 Copy-Item $srcExe $existing -Force
-
-if (Test-Path $srcKeys) {
-  # helper sits next to the app; only meaningful when the app installs from Program Files
-  $keysTarget = Join-Path (Split-Path $existing) 'oriel-keys.exe'
-  Copy-Item $srcKeys $keysTarget -Force
-  Say "copied helper -> $keysTarget"
-}
+if (Test-Path $srcKeys) { Copy-Item $srcKeys (Join-Path (Split-Path $existing) 'oriel-keys.exe') -Force }
 
 if ($installedByUs) {
-  $lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Oriel.lnk'
+  $lnk = Join-Path $ap 'Microsoft\Windows\Start Menu\Programs\Oriel.lnk'
   try {
     $sh = New-Object -ComObject WScript.Shell
     $s = $sh.CreateShortcut($lnk)
@@ -127,14 +135,17 @@ $want = (Get-Content (Join-Path $here 'checksums.txt') |
          Where-Object { $_ -match '\soriel\.exe$' } |
          ForEach-Object { ($_ -split '\s+')[0] })
 $got = (Get-FileHash $existing -Algorithm SHA256).Hash.ToLower()
-if ($want -and $got -ne $want) { throw "hash mismatch: got $got want $want" }
+if ($want -and $got -ne $want) { Fail "hash mismatch (got $got want $want)" }
 Say "hash ok: $got"
 
 Say 'starting Oriel'
 Start-Process $existing
+Start-Sleep -Seconds 2
+$alive = @(Get-Process oriel -ErrorAction SilentlyContinue).Count -gt 0
+if (-not $alive) { Say 'note: Oriel is not in the process list after 2 s' 'Yellow' }
 
 Say 'RESULT: OK' 'Green'
 Write-Host ''
-Write-Host "Installed and running: $existing" -ForegroundColor Green
-Write-Host 'Settings -> About must read "Active on this PC".' -ForegroundColor Green
+Write-Host "Installed: $existing" -ForegroundColor Green
+Write-Host 'Done.' -ForegroundColor Green
 Write-Host "Log: $log" -ForegroundColor Yellow

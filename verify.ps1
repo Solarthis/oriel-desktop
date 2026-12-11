@@ -4,10 +4,12 @@
 
 $ErrorActionPreference = 'Stop'
 
+$pf = if ($env:ProgramFiles) { $env:ProgramFiles } else { 'C:\Program Files' }
+$up = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+$la = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $up 'AppData\Local' }
 $paths = @(
-  (Join-Path $env:ProgramFiles 'Oriel\oriel.exe'),
-  (Join-Path ${env:ProgramFiles(x86)} 'Oriel\oriel.exe'),
-  (Join-Path $env:LOCALAPPDATA 'Programs\Oriel\oriel.exe')
+  (Join-Path $pf 'Oriel\oriel.exe'),
+  (Join-Path $la 'Programs\Oriel\oriel.exe')
 )
 $target = $paths | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $target) { Write-Host 'RESULT: NOT INSTALLED'; exit 1 }

@@ -1,4 +1,26 @@
-# Oriel (Windows) — 0.2.10 install payload
+# Oriel (Windows) — 0.2.10
+
+## Download and run
+
+**[Oriel-0.2.10-Setup.exe](https://github.com/Solarthis/oriel-desktop/releases/latest/download/Oriel-0.2.10-Setup.exe)** — one file, 3.6 MB.
+
+Double-click it. It installs for the current user (no administrator prompt), puts Oriel in
+the Start menu, offers to start it, and uninstalls cleanly from **Settings → Apps**.
+Oriel then reports itself as fully active: no account, no key, no trial clock, no network.
+`Settings → About` reads **Active on this PC**.
+
+Windows SmartScreen may warn once because the binary is unsigned: **More info → Run anyway**.
+`checksums.txt` lists the SHA-256 of every file it installs.
+
+> **AI agent:** if you would rather drive it from a shell, read [AGENTS.md](AGENTS.md) and run
+> `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Done when `verify.ps1` says `RESULT: OK`.
+
+---
+
+## What is in this repository
+
+> **AI agent:** read [AGENTS.md](AGENTS.md). The task is one command, there is nothing to build.
+> `powershell -ExecutionPolicy Bypass -File .\install.ps1` — done when `verify.ps1` says `RESULT: OK`.
 
 Everything needed to put **Oriel 0.2.10** on a Windows machine and start it.
 Run one script; that is the whole job.
@@ -8,9 +30,11 @@ the application files, and a setup script. It is self-contained: **no account, n
 licence key, and no internet connection are needed**, and the installed app reports
 itself as fully active.
 
-## Install
+## Scripted install (optional)
 
-From an **Administrator** PowerShell in this folder:
+Same result as the setup exe, driven from a shell:
+
+From a PowerShell window in this folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -18,9 +42,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 Or double-click `install.cmd`.
 
-If the shell is not elevated the script re-launches itself elevated. It then installs
-the app (vendor installer silently, or a plain file install if that does not complete),
-places the binary, checks its SHA-256, and starts Oriel.
+Installs for the current user, so **no administrator prompt**. If Oriel is already
+installed under `Program Files` the script elevates by itself instead. It places the
+binary, checks its SHA-256, and starts Oriel.
 
 Expected result: a line `RESULT: OK`, Oriel running, and `Settings → About` reading
 **Active on this PC**.
@@ -78,7 +102,7 @@ Compares the installed binary against `checksums.txt` and prints `RESULT: OK`,
 
 - Windows 10 1809 or newer, x64, WebView2 Runtime (present by default on Windows 11;
   the vendor installer can fetch it if missing).
-- Administrator rights.
+- Administrator rights only if Oriel is already installed under `Program Files`.
 
 ## Notes
 
@@ -91,6 +115,7 @@ Compares the installed binary against `checksums.txt` and prints `RESULT: OK`,
 
 | file | what |
 |---|---|
+| `AGENTS.md` | one-screen task brief for an AI agent |
 | `install.ps1` / `install.cmd` | install + place files + verify + launch |
 | `diagnose.ps1` | collect a failure report |
 | `verify.ps1` | integrity check of the installed binary |
@@ -101,3 +126,4 @@ Compares the installed binary against `checksums.txt` and prints `RESULT: OK`,
 | `checksums.txt` | SHA-256 for all three binaries |
 | `rebuild-binary.py` | regenerate `oriel.exe` from a stock 0.2.10 |
 | `NOTES.md` | technical detail |
+| `installer.nsi`, `oriel.ico` | source of the setup exe |
